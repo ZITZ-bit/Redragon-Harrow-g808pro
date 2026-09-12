@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  echo "usage: sudo $0 [--debug] [--rumble] [--dump] [--once]" >&2
+}
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "run with sudo: sudo $0 [--debug] [--rumble] [--dump] [--once]" >&2
+  exit 1
+fi
+
+mode=()
+once=0
+dump=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dump)
+      dump=1
+      mode=("$1")
+      ;;
+    --once)
+      once=1
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      mode+=("$1")
+      ;;
+  esac
+  shift
+done
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -n "${REDRAGON_HARROW_MAPPER:-}" ]]; then
+  mapper="${REDRAGON_HARROW_MAPPER}"
+elif [[ -x "${script_dir}/redragon_harrow_mapper" ]]; then
+  mapper="${script_dir}/redragon_harrow_mapper"
+elif [[ -x "${script_dir}/../build/redragon_harrow_mapper" ]]; then
+  mapper="${script_dir}/../build/redragon_harrow_mapper"
+else
+  echo "redragon_harrow_mapper not found; run 'make' first or set REDRAGON_HARROW_MAPPER" >&2
+  exit 1
+fi
+declare -A pids=()
+
+list_devices() {
+  lsusb -d 2563:0575 | awk '{gsub(":", "", $4); print "/dev/bus/usb/" $2 "/" $4}' || true
+}
+
+is_running() {
+  local pid="$1"
+  [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null
+}
+
+stop_mapper() {
+  local path="$1"
+  local pid="${pids[$path]:-}"
+  if is_running "${pid}"; then
+    echo "stopping mapper for ${path}"
+    kill "${pid}" 2>/dev/null || true
+    wait "${pid}" 2>/dev/null || true
+  fi
+  unset "pids[$path]"
+}
+
+cleanup() {
+  local path
+  for path in "${!pids[@]}"; do
+    stop_mapper "${path}"
+  done
+}
+trap cleanup EXIT
+trap 'cleanup; exit 0' INT TERM
+
+start_mapper() {
+  local path="$1"
+  echo "starting mapper for ${path}"
+  "${mapper}" "${mode[@]}" "${path}" &
+  pids["${path}"]="$!"
+}
+
+echo "watching for Redragon Harrow Pro dongles (USB 2563:0575); press Ctrl+C to stop"
+
+while true; do
+  declare -A present=()
+  while read -r path; do
+    [[ -n "${path}" ]] || continue
+    present["${path}"]=1
+
+    if ! is_running "${pids[$path]:-}"; then
+      unset "pids[$path]"
+      start_mapper "${path}"
+      sleep 0.25
+    fi
+  done < <(list_devices)
+
+  for path in "${!pids[@]}"; do
+    if [[ -z "${present[$path]:-}" ]]; then
+      stop_mapper "${path}"
+    fi
+  done
+
+  if [[ "${once}" -eq 1 ]]; then
+    if [[ "${#pids[@]}" -eq 0 ]]; then
+      echo "no Redragon Harrow Pro 2563:0575 dongles found" >&2
+      exit 1
+    fi
+    wait || true
+    exit 0
+  fi
+
+  sleep 1
+done

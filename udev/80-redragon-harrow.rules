@@ -1,0 +1,3 @@
+# Redragon Harrow Pro G808-PRO - modo 2563:0575 (ShanWan/Android HID)
+# Modo de reserva: arranca el mapper que expone un gamepad virtual vía uinput
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="2563", ATTR{idProduct}=="0575", RUN+="/sbin/modprobe uinput", TAG+="systemd", ENV{SYSTEMD_WANTS}+="redragon-harrow.service"

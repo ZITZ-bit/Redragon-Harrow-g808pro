@@ -1,0 +1,13 @@
+[Unit]
+Description=Redragon Harrow Pro (G808-PRO) virtual gamepad mapper (modo 2563:0575)
+After=systemd-udevd.service
+
+[Service]
+Type=simple
+ExecStartPre=/sbin/modprobe uinput
+ExecStart=/opt/redragon-harrow/bin/redragon-harrow-supervisor --rumble --in-ep=0x82 --no-secondary
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
